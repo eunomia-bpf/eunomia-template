@@ -25,6 +25,7 @@ jobs:
             -v "${{ github.workspace }}:/workspace" -w /workspace/src \
             ghcr.io/eunomia-bpf/ecc-x86_64:latest \
             template.bpf.c template.h
+          sudo chmod 0644 src/package.json
           test -s src/package.json
 
       - name: Set latest release version
