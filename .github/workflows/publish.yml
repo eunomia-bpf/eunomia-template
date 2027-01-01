@@ -21,9 +21,10 @@ jobs:
 
       - name: Build eBPF package using ecc image
         run: |
-          docker run --rm -v "${{ github.workspace }}:/workspace" -w /workspace/src \
+          docker run --rm --entrypoint /root/.local/share/eunomia/bin/ecc-rs \
+            -v "${{ github.workspace }}:/workspace" -w /workspace/src \
             ghcr.io/eunomia-bpf/ecc-x86_64:latest \
-            /root/.local/share/eunomia/bin/ecc-rs template.bpf.c template.h
+            template.bpf.c template.h
           test -s src/package.json
 
       - name: Set latest release version
