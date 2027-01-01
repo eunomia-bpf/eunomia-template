@@ -2,11 +2,13 @@ name: Build and publish
 
 on:
   push:
+    branches: "main"
+  pull_request:
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     if: "!contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[ci skip]')"
@@ -15,59 +17,47 @@ jobs:
         target: [ x86_64-unknown-linux-gnu ]
 
     steps:
-    - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-    - name: Set latest release version
-      if:   github.ref == 'refs/heads/main'
-      id: set_version
-      uses: actions/github-script@v6
-      with:
-        result-encoding: string
-        script: |
-          const { data: releases } = await github.rest.repos.listReleases({
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-          });
-          
-          const { data: tags } = await github.rest.repos.listTags({
-            owner: context.repo.owner,
-            repo: context.repo.repo
-          });
-          
-          if (releases.length === 0) { return "v0.0.1"; }
-         
-          function increase_v(version) {
-            const parts = version.split(".");
-            const last = parseInt(parts[2]) + 1;
-            const next_version = `${parts[0]}.${parts[1]}.${last.toString()}`;
-            return next_version;
-          }
-          
-          const latest_release_tag = releases[0].tag_name;
-          
-          const tag = tags.find(tag => tag.commit.sha === context.sha);
-          
-          return tag ? tag.name : increase_v(latest_release_tag)
+      - name: Build eBPF package using ecc image
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/workspace" -w /workspace/src \
+            ghcr.io/eunomia-bpf/ecc-x86_64:latest \
+            /root/.local/share/eunomia/bin/ecc-rs template.bpf.c template.h
+          test -s src/package.json
 
-    - name: install deps
-      run: |
-        sudo apt update
-        sudo apt-get install -y --no-install-recommends \
-        libcurl4-openssl-dev libelf-dev clang llvm cmake zlib1g-dev
-        wget https://github.com/eunomia-bpf/eunomia-bpf/releases/latest/download/ecc && chmod +x ./ecc
+      - name: Set latest release version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: set_version
+        uses: actions/github-script@v7
+        with:
+          result-encoding: string
+          script: |
+            const { data: releases } = await github.rest.repos.listReleases({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+            });
+            const { data: tags } = await github.rest.repos.listTags({
+              owner: context.repo.owner,
+              repo: context.repo.repo
+            });
+            if (releases.length === 0) { return "v0.0.1"; }
+            function increase_v(version) {
+              const parts = version.split(".");
+              const last = parseInt(parts[2]) + 1;
+              return `${parts[0]}.${parts[1]}.${last.toString()}`;
+            }
+            const latest_release_tag = releases[0].tag_name;
+            const tag = tags.find(tag => tag.commit.sha === context.sha);
+            return tag ? tag.name : increase_v(latest_release_tag);
 
-    - name: build package
-      run: |
-        cd src
-        ../ecc template.bpf.c template.h
-
-    - name: Publish
-      if:   github.ref == 'refs/heads/main'
-      uses: softprops/action-gh-release@v3
-      with:
+      - name: Publish
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
           files: src/package.json
           prerelease: false
           tag_name: ${{ steps.set_version.outputs.result }}
           generate_release_notes: true
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
